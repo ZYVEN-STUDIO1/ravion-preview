@@ -1,1 +1,16 @@
 
+{
+  "name": "ravion-preview",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "vercel": "^41.0.0"
+  }
+}
