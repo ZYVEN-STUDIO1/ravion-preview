@@ -1,0 +1,87 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#09090b">
+<title>RAVION — Motion Preview</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="ambient"></div>
+
+<header>
+  <a class="brand" href="#">
+    <span class="logo">R</span>
+    <span>RAVION<small>MOTION PREVIEW</small></span>
+  </a>
+  <span class="online"><i></i> SYSTEM ONLINE</span>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="eyebrow">THE NEXT GENERATION PREVIEW</div>
+    <h1>Your Creation.<br><span>Our Preview.</span></h1>
+    <p>Experience your Alight Motion projects<br>in a new way.</p>
+  </section>
+
+  <section class="workspace">
+    <div class="section-title">
+      <div>
+        <small>PROJECT WORKSPACE</small>
+        <h2>Generate Preview</h2>
+      </div>
+      <span class="version">BETA 1.0</span>
+    </div>
+
+    <label for="projectLink">ALIGHT MOTION SHARE LINK</label>
+    <div class="input-wrap">
+      <span>↗</span>
+      <input id="projectLink" type="url"
+        placeholder="Paste your project link here...">
+    </div>
+
+    <button id="generateBtn" onclick="generatePreview()">
+      <span id="btnText">Generate Preview</span>
+      <span>↗</span>
+    </button>
+
+    <div id="status" class="status">
+      <span class="status-dot"></span>
+      Waiting for project link...
+    </div>
+
+    <div class="preview">
+      <div class="preview-top">
+        <span>VIDEO PREVIEW</span>
+        <span>RAVION PLAYER</span>
+      </div>
+      <div class="video-area">
+        <div class="play-icon">▶</div>
+        <p>YOUR PREVIEW WILL APPEAR HERE</p>
+      </div>
+      <div class="video-footer">
+        <span>NO VIDEO GENERATED</span>
+        <span>00:00</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="features">
+    <div><b>01</b><span>Smart Extraction</span></div>
+    <div><b>02</b><span>Cloud Processing</span></div>
+    <div><b>03</b><span>Instant Preview</span></div>
+  </section>
+</main>
+
+<footer>
+  <b>RAVION</b>
+  <span>YOUR CREATION. OUR PREVIEW.</span>
+  <small>© 2026 RAVION STUDIO</small>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

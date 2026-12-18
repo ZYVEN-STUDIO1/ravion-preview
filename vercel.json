@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/project-xml.js": {
+      "maxDuration": 30
+    }
+  },
+  "headers": [
+    {
+      "source": "/renderer/openmotion/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    }
+  ]
+}
