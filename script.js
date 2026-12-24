@@ -1,130 +1,331 @@
+const RAVION_CONFIG = {
+  runtimeUrl: "/renderer/openmotion/index.html?mode=ravion",
+  runtimeTimeout: 60000,
+  render: { resolution: 480, fps: 24, quality: "low" }
+};
+
 let runtimeFrame = null;
 let runtimePromise = null;
+let currentVideoUrl = null;
 
-function setStatus(message) {
-  document.getElementById("status").textContent = message;
+const $ = (selector) => document.querySelector(selector);
+
+function setStatus(message, state = "idle") {
+  const status = $("#status");
+  const text = $("#statusText");
+  if (text) text.textContent = message;
+  if (status) status.dataset.state = state;
+}
+
+function setBusy(isBusy, label = "Preparing...") {
+  const button = $("#generateBtn");
+  const text = $("#btnText");
+  if (button) button.disabled = isBusy;
+  if (text) text.textContent = isBusy ? label : "Generate Preview";
+}
+
+function validateShareUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("Tautan tidak valid. Periksa kembali link proyek.");
+  }
+
+  const validHost =
+    url.hostname === "alightcreative.com" ||
+    url.hostname === "www.alightcreative.com";
+
+  if (
+    url.protocol !== "https:" ||
+    !validHost ||
+    !url.pathname.startsWith("/am/share/")
+  ) {
+    throw new Error("Gunakan tautan share resmi Alight Motion.");
+  }
+
+  return url.href;
+}
+
+function removeRuntime() {
+  if (runtimeFrame) runtimeFrame.remove();
+  runtimeFrame = null;
+  runtimePromise = null;
 }
 
 function getRuntime() {
   if (runtimePromise) return runtimePromise;
+
   runtimePromise = new Promise((resolve, reject) => {
-    runtimeFrame = document.createElement("iframe");
-    runtimeFrame.title = "Ravion rendering runtime";
-    runtimeFrame.setAttribute("aria-hidden", "true");
-    runtimeFrame.tabIndex = -1;
-    runtimeFrame.style.cssText = "position:fixed;left:-2000px;top:0;width:720px;height:1280px;border:0;opacity:0;pointer-events:none";
-    const timeout = setTimeout(() => reject(new Error("OpenMotion runtime gagal dimuat")), 45000);
-    runtimeFrame.onload = async () => {
+    const frame = document.createElement("iframe");
+    runtimeFrame = frame;
+
+    frame.title = "Ravion preview engine";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.className = "runtime-frame";
+
+    let settled = false;
+
+    const timeoutId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error("Mesin preview terlalu lama dimuat. Coba lagi."));
+    }, RAVION_CONFIG.runtimeTimeout);
+
+    frame.onload = async () => {
       try {
-        const win = runtimeFrame.contentWindow;
-        const start = Date.now();
-        while ((!win || !win.AM) && Date.now() - start < 30000) {
-          await new Promise(r => setTimeout(r, 100));
+        const win = frame.contentWindow;
+        const started = Date.now();
+
+        while (
+          (!win || !win.AM) &&
+          Date.now() - started < RAVION_CONFIG.runtimeTimeout
+        ) {
+          await new Promise((resolveWait) =>
+            setTimeout(resolveWait, 100)
+          );
         }
-        if (!win?.AM) throw new Error("API OpenMotion tidak tersedia");
-        await win.AM.waitReady(60000);
-        clearTimeout(timeout);
+
+        if (!win?.AM) {
+          throw new Error("API OpenMotion tidak ditemukan.");
+        }
+
+        await win.AM.waitReady(RAVION_CONFIG.runtimeTimeout);
+
+        if (settled) return;
+
+        settled = true;
+        clearTimeout(timeoutId);
         resolve(win);
-      } catch (e) {
-        clearTimeout(timeout);
-        reject(e);
+      } catch (error) {
+        if (settled) return;
+
+        settled = true;
+        clearTimeout(timeoutId);
+        reject(error);
       }
     };
-    runtimeFrame.onerror = () => { clearTimeout(timeout); reject(new Error("Gagal membuka runtime OpenMotion")); };
-    document.body.appendChild(runtimeFrame);
-    runtimeFrame.src = "/renderer/openmotion/index.html?mode=simple&simple=true";
+
+    frame.onerror = () => {
+      if (settled) return;
+
+      settled = true;
+      clearTimeout(timeoutId);
+      reject(new Error("Gagal membuka mesin OpenMotion."));
+    };
+
+    document.body.appendChild(frame);
+    frame.src = RAVION_CONFIG.runtimeUrl;
   });
+
   return runtimePromise;
 }
 
-function showVideo(area, result) {
-  area.innerHTML = "";
+function resetResults() {
+  const thumb = $("#thumbnailArea");
+  const video = $("#videoArea");
+
+  currentVideoUrl = null;
+
+  thumb.innerHTML =
+    '<div class="placeholder-mark">R</div><p>Menyiapkan thumbnail...</p>';
+
+  video.innerHTML =
+    '<div class="loading-ring" aria-hidden="true"></div><p>Menyiapkan video preview...</p>';
+
+  $("#projectTitle").textContent = "LOADING PROJECT";
+  $("#renderState").textContent = "LOADING PROJECT";
+  $("#videoDuration").textContent = "--:--";
+}
+
+function captureThumbnail(runtimeWindow) {
+  const target = $("#thumbnailArea");
+  const canvas = runtimeWindow.document.getElementById("view");
+
+  if (!canvas || !canvas.width || !canvas.height) {
+    target.innerHTML =
+      '<div class="placeholder-mark">R</div><p>Thumbnail tidak tersedia</p>';
+    return false;
+  }
+
+  try {
+    const image = document.createElement("img");
+    image.alt = "Thumbnail proyek Alight Motion";
+    image.src = canvas.toDataURL("image/jpeg", 0.86);
+
+    target.replaceChildren(image);
+    return true;
+  } catch (error) {
+    console.warn("Ravion: thumbnail tidak dapat diambil", error);
+
+    target.innerHTML =
+      '<div class="placeholder-mark">R</div><p>Thumbnail tidak dapat diambil dari canvas</p>';
+
+    return false;
+  }
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const minutes = Math.floor(total / 60);
+  const remainder = total % 60;
+
+  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+function attachVideo(result) {
+  const area = $("#videoArea");
   const video = document.createElement("video");
+
   video.controls = true;
   video.playsInline = true;
   video.preload = "metadata";
-  video.style.cssText = "width:100%;height:100%;object-fit:contain;background:#000";
-  video.src = result.base64 || result.blobUrl;
-  area.appendChild(video);
-  return video;
+  video.setAttribute("aria-label", "Video preview proyek");
+
+  const blobUrl = result.blobUrl || null;
+  const base64 =
+    typeof result.base64 === "string" ? result.base64 : null;
+
+  if (!blobUrl && !base64) {
+    throw new Error("Hasil render tidak berisi video.");
+  }
+
+  currentVideoUrl = blobUrl || base64;
+  video.src = currentVideoUrl;
+
+  video.addEventListener(
+    "error",
+    () => {
+      if (base64 && video.src !== base64) {
+        video.src = base64;
+      } else {
+        setStatus(
+          "Video selesai dirender, tetapi browser gagal memutarnya.",
+          "error"
+        );
+      }
+    },
+    { once: true }
+  );
+
+  area.replaceChildren(video);
 }
 
-async function generatePreview() {
-  const input = document.getElementById("projectLink");
-  const btn = document.getElementById("generateBtn");
-  const status = document.getElementById("status");
-  const text = document.getElementById("btnText");
-  const area = document.querySelector(".video-area");
-  const footer = document.querySelector(".video-footer");
-  const url = input.value.trim();
-  if (!url) { setStatus("Masukkan link project dahulu."); return; }
+async function generatePreview(event) {
+  event?.preventDefault();
 
-  btn.disabled = true;
-  text.textContent = "Preparing...";
-  area.innerHTML = "<p>MENYIAPKAN OPENMOTION...</p>";
-  footer.children[0].textContent = "LOADING PROJECT";
-  footer.children[1].textContent = "--:--";
+  const input = $("#projectLink");
+  let shareUrl;
 
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:" || parsed.hostname !== "alightcreative.com" || !parsed.pathname.startsWith("/am/share/")) {
-      throw new Error("Gunakan link share resmi Alight Motion.");
-    }
-    setStatus("Memuat mesin OpenMotion...");
-    text.textContent = "Loading engine...";
+    shareUrl = validateShareUrl(input.value.trim());
+  } catch (error) {
+    setStatus(error.message, "error");
+    input.focus();
+    return;
+  }
+
+  setBusy(true, "Preparing...");
+  resetResults();
+
+  try {
+    setStatus("Memuat mesin preview OpenMotion...", "loading");
+    setBusy(true, "Loading engine...");
+
     const win = await getRuntime();
+
+    setStatus("Mengambil data proyek dan media...", "loading");
+    setBusy(true, "Loading project...");
+
     await win.AM.stopDefaultLoad();
-    setStatus("Mengambil XML dan media proyek...");
-    text.textContent = "Loading project...";
-    const state = await win.AM.loadPreset(url);
 
-    // Capture the first rendered frame for the thumbnail.
-    const canvas = win.document.getElementById("view");
-    if (canvas && canvas.width && canvas.height) {
-      try {
-        const thumb = document.createElement("img");
-        thumb.alt = "Project thumbnail";
-        thumb.src = canvas.toDataURL("image/jpeg", 0.82);
-        thumb.style.cssText = "width:100%;height:100%;object-fit:contain";
-        area.innerHTML = "";
-        area.appendChild(thumb);
-      } catch {}
-    }
+    const projectState = await win.AM.loadPreset(shareUrl);
 
-    setStatus("Proyek dimuat. Merender video preview...");
-    text.textContent = "Rendering...";
+    await win.AM.waitReady(60000);
+
+    await new Promise((resolve) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(resolve)
+      )
+    );
+
+    captureThumbnail(win);
+
+    const projectTitle =
+      projectState?.title ||
+      win.AM.getState()?.title ||
+      "Alight Motion Project";
+
+    $("#projectTitle").textContent = projectTitle;
+
+    setStatus(
+      "Proyek berhasil dimuat. Merender video preview...",
+      "loading"
+    );
+
+    setBusy(true, "Rendering video...");
+
     const result = await win.AM.renderVideo({
-      resolution: 480,
-      fps: 24,
-      quality: "low",
+      ...RAVION_CONFIG.render,
+
       onProgress(progress) {
-        if (progress?.progressPct != null) {
-          setStatus(`Merender video preview... ${progress.progressPct}%`);
+        const percent = Number(progress?.progressPct);
+
+        if (Number.isFinite(percent) && percent > 0) {
+          setStatus(
+            `Merender video preview... ${Math.min(100, Math.round(percent))}%`,
+            "loading"
+          );
         }
       }
     });
-    if (!result?.success || (!result.base64 && !result.blobUrl)) {
-      throw new Error("OpenMotion tidak menghasilkan video.");
+
+    if (!result?.success) {
+      throw new Error("OpenMotion gagal menghasilkan video preview.");
     }
-    const video = showVideo(area, result);
-    const title = state?.title || "Alight Motion Project";
-    const label = document.createElement("p");
-    label.textContent = title;
-    label.style.cssText = "color:#ddd;margin-top:10px;font-size:12px";
-    area.appendChild(label);
-    footer.children[0].textContent = "VIDEO PREVIEW READY";
-    footer.children[1].textContent = `${Math.floor(result.durationSec || 0)}s`;
-    setStatus("Video preview berhasil dibuat.");
-    text.textContent = "Generate Again";
-    video.addEventListener("error", () => setStatus("Video selesai dirender, tetapi gagal diputar di browser ini."), { once: true });
+
+    attachVideo(result);
+
+    $("#renderState").textContent = "VIDEO PREVIEW READY";
+    $("#videoDuration").textContent =
+      formatDuration(result.durationSec);
+
+    setStatus(
+      "Preview berhasil dibuat. Video siap diputar.",
+      "success"
+    );
+
+    setBusy(false);
+
   } catch (error) {
     console.error("RAVION preview error:", error);
-    setStatus("Preview gagal: " + (error?.message || "Kesalahan tidak diketahui"));
-    area.innerHTML = "<p>PREVIEW GENERATION FAILED</p>";
-    footer.children[0].textContent = "RENDER FAILED";
-    footer.children[1].textContent = "--:--";
-    text.textContent = "Try Again";
-  } finally {
-    btn.disabled = false;
+
+    setStatus(
+      `Preview gagal: ${error?.message || "Kesalahan tidak diketahui"}`,
+      "error"
+    );
+
+    $("#thumbnailArea").innerHTML =
+      '<div class="placeholder-mark">!</div><p>Preview gagal dibuat</p>';
+
+    $("#videoArea").innerHTML =
+      '<div class="play-icon disabled">!</div><p>VIDEO PREVIEW FAILED</p>';
+
+    $("#projectTitle").textContent = "PROJECT NOT LOADED";
+    $("#renderState").textContent = "RENDER FAILED";
+    $("#videoDuration").textContent = "--:--";
+
+    setBusy(false);
+
+    if (!runtimeFrame?.contentWindow?.AM) {
+      removeRuntime();
+    }
   }
 }
+
+document.addEventListener("DOMContentLoaded", () => {
+  const form = $("#previewForm");
+
+  form?.addEventListener("submit", generatePreview);
+});
