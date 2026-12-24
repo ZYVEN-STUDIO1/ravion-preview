@@ -10853,8 +10853,15 @@
 
   async function loadHomeProjects() {
     const container = document.getElementById("am-home-project-list");
-    if (!container) return;
-    container.className = "am-project-grid";
+  if (!container) return;
+
+  // Lewati daftar proyek lokal di mode Ravion.
+  if (document.documentElement.classList.contains("simple")) {
+    container.innerHTML = "";
+    return;
+  }
+
+  container.className = "am-project-grid";
     container.innerHTML = '<div style="grid-column: 1 / -1; padding:30px; text-align:center; color:#8c93a7;">Memuat proyek...</div>';
     try {
       const res = await fetch("/api/projects");
